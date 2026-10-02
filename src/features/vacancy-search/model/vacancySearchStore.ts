@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { IndustryItem } from '@/entities/industry'
 import { vacancySearchGateway } from '../api/vacancySearchGateway'
@@ -31,6 +31,20 @@ export const useVacancySearchStore = defineStore('vacancy-search', () => {
   const countError = ref<string | null>(null)
 
   let countRequestId = 0
+  let countController: AbortController | undefined
+
+  function invalidateCount() {
+    countRequestId++
+    countController?.abort()
+    countController = undefined
+    vacanciesCount.value = null
+    countError.value = null
+    isCounting.value = false
+  }
+
+  function reset() {
+    draft.value = createInitialDraft()
+  }
 
   function updateDraft(patch: Partial<Omit<VacancySearchDraft, 'industries'>>) {
     Object.assign(draft.value, patch)
@@ -49,34 +63,55 @@ export const useVacancySearchStore = defineStore('vacancy-search', () => {
   }
 
   async function fetchVacanciesCount(signal?: AbortSignal) {
-    const requestId = ++countRequestId
+    invalidateCount()
+    const requestId = countRequestId
+    const controller = new AbortController()
+    countController = controller
     isCounting.value = true
-    countError.value = null
+
+    function abortRequest() {
+      controller.abort()
+      if (requestId === countRequestId) {
+        invalidateCount()
+      }
+    }
+
+    signal?.addEventListener('abort', abortRequest, { once: true })
 
     try {
+      if (isAborted(signal)) {
+        abortRequest()
+        return
+      }
+
       const count = await vacancySearchGateway.getCount(
         createVacancySearchCriteria(draft.value),
-        signal,
+        controller.signal,
       )
-      if (requestId === countRequestId) {
+      if (requestId === countRequestId && !controller.signal.aborted) {
         vacanciesCount.value = count
       }
     } catch {
-      if (requestId === countRequestId && !isAborted(signal)) {
+      if (requestId === countRequestId && !controller.signal.aborted) {
         countError.value = 'Не удалось посчитать вакансии. Попробуйте ещё раз.'
       }
     } finally {
+      signal?.removeEventListener('abort', abortRequest)
       if (requestId === countRequestId) {
+        countController = undefined
         isCounting.value = false
       }
     }
   }
+
+  watch(draft, invalidateCount, { deep: true, flush: 'sync' })
 
   return {
     draft,
     vacanciesCount,
     isCounting,
     countError,
+    reset,
     updateDraft,
     setIndustries,
     removeIndustry,

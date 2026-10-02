@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from '@/App.vue'
 import { isMockMode } from '@/app/config/env'
 import { vuetify } from '@/app/providers/vuetify'
+import { watchSessionState } from '@/app/providers/session'
 import { registerUnauthorizedHandler } from '@/shared/api/http'
 import router from '@/router'
 import { useAuthStore } from '@/features/auth'
@@ -20,6 +21,7 @@ export async function bootstrap() {
   app.use(vuetify)
 
   const authStore = useAuthStore(pinia)
+  watchSessionState(pinia)
   registerUnauthorizedHandler(() => {
     authStore.clearSession()
 

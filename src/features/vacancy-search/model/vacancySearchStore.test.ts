@@ -13,7 +13,7 @@ import { vacancySearchGateway } from '../api/vacancySearchGateway'
 describe('useVacancySearchStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.clearAllMocks()
+    vi.resetAllMocks()
   })
 
   describe('initial state', () => {
@@ -117,5 +117,127 @@ describe('useVacancySearchStore', () => {
 
       expect(store.countError).toBeNull()
     })
+
+    it('ignores a response for criteria edited while the request was pending', async () => {
+      let resolveCount!: (value: number) => void
+      vi.mocked(vacancySearchGateway.getCount).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveCount = resolve
+        }),
+      )
+      const store = useVacancySearchStore()
+      store.updateDraft({ keywords: 'vue' })
+      const request = store.fetchVacanciesCount()
+      const requestSignal = vi.mocked(vacancySearchGateway.getCount).mock.calls[0]?.[1]
+
+      store.updateDraft({ keywords: 'typescript, react' })
+
+      expect(requestSignal?.aborted).toBe(true)
+      expect(store.isCounting).toBe(false)
+      resolveCount(920)
+      await request
+      expect(store.vacanciesCount).toBeNull()
+
+      vi.mocked(vacancySearchGateway.getCount).mockResolvedValueOnce(1032)
+      await store.fetchVacanciesCount()
+      expect(store.vacanciesCount).toBe(1032)
+    })
+
+    it('does not apply errors or clear loading for a newer request after editing', async () => {
+      let rejectOldCount!: (reason: Error) => void
+      let resolveNewCount!: (value: number) => void
+      vi.mocked(vacancySearchGateway.getCount)
+        .mockReturnValueOnce(
+          new Promise((_, reject) => {
+            rejectOldCount = reject
+          }),
+        )
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveNewCount = resolve
+          }),
+        )
+      const store = useVacancySearchStore()
+      const oldRequest = store.fetchVacanciesCount()
+      store.updateDraft({ keywords: 'new criteria' })
+      const newRequest = store.fetchVacanciesCount()
+
+      rejectOldCount(new Error('outdated request failed'))
+      await oldRequest
+
+      expect(store.countError).toBeNull()
+      expect(store.isCounting).toBe(true)
+      resolveNewCount(1032)
+      await newRequest
+      expect(store.vacanciesCount).toBe(1032)
+      expect(store.isCounting).toBe(false)
+    })
+
+    it('does not store a successful response after external cancellation', async () => {
+      let resolveCount!: (value: number) => void
+      vi.mocked(vacancySearchGateway.getCount).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveCount = resolve
+        }),
+      )
+      const controller = new AbortController()
+      const store = useVacancySearchStore()
+      const request = store.fetchVacanciesCount(controller.signal)
+
+      controller.abort()
+      expect(store.isCounting).toBe(false)
+      resolveCount(42)
+      await request
+
+      expect(store.vacanciesCount).toBeNull()
+      expect(store.countError).toBeNull()
+    })
+  })
+
+  describe('editing criteria', () => {
+    const changes: Array<{
+      name: string
+      edit: (store: ReturnType<typeof useVacancySearchStore>) => void
+    }> = [
+      { name: 'keywords', edit: (store) => store.updateDraft({ keywords: 'vue' }) },
+      {
+        name: 'excluded keywords',
+        edit: (store) => store.updateDraft({ excludedKeywords: 'senior' }),
+      },
+      { name: 'title search', edit: (store) => store.updateDraft({ inTitle: false }) },
+      { name: 'description search', edit: (store) => store.updateDraft({ inDescription: true }) },
+      {
+        name: 'experience',
+        edit: (store) => store.updateDraft({ experienceLevel: 'one-to-three-years' }),
+      },
+      { name: 'position', edit: (store) => store.updateDraft({ positionId: 2 }) },
+      {
+        name: 'selected industries',
+        edit: (store) => store.setIndustries([{ id: 'backend', name: 'Backend' }]),
+      },
+      { name: 'removed industry', edit: (store) => store.removeIndustry('analytics') },
+      { name: 'cleared industries', edit: (store) => store.clearIndustries() },
+      { name: 'direct draft edits', edit: (store) => (store.draft.keywords = 'vue') },
+    ]
+
+    it.each(changes)(
+      'clears the previous count and error when changing $name',
+      async ({ edit }) => {
+        const store = useVacancySearchStore()
+        vi.mocked(vacancySearchGateway.getCount).mockResolvedValueOnce(42)
+        await store.fetchVacanciesCount()
+        expect(store.vacanciesCount).toBe(42)
+
+        edit(store)
+        expect(store.vacanciesCount).toBeNull()
+
+        vi.mocked(vacancySearchGateway.getCount).mockRejectedValueOnce(new Error('network'))
+        await store.fetchVacanciesCount()
+        expect(store.countError).not.toBeNull()
+
+        store.updateDraft({ keywords: 'different criteria' })
+        expect(store.countError).toBeNull()
+      },
+    )
   })
 })

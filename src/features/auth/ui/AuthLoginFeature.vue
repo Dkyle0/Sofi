@@ -106,6 +106,7 @@ async function submit() {
 }
 
 .auth-card {
+  max-width: 100%;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
