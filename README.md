@@ -1,6 +1,6 @@
 # Sofi frontend
 
-Демонстрационный frontend Sofi на Vue 3, Vuetify 4.1 и Pinia. По умолчанию приложение полностью работает на моках и не требует backend.
+Демонстрационный frontend Sofi на Vue 3, Vuetify 4.2 и Pinia. По умолчанию приложение полностью работает на моках и не требует backend.
 
 ## Требования
 
@@ -8,6 +8,7 @@
 - npm `11.6.2`.
 
 ```sh
+npm install --global npm@11.6.2
 npm ci
 npm run dev
 ```
