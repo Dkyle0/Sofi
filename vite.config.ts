@@ -9,6 +9,9 @@ export default defineConfig(({ mode }) => {
   const isRealApiMode = env.VITE_API_MODE === 'real'
 
   return {
+    build: {
+      assetsDir: 'sofi-assets',
+    },
     plugins: [
       vue(),
       vuetify({
